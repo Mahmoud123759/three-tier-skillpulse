@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-skillpulse
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels: { app: skillpulse-backend }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: skillpulse-backend }
+  template:
+    metadata:
+      labels: { app: skillpulse-backend }
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: backend
+          image: mahmoud235/skillpulse-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8085
+            - name: metrics
+              containerPort: 8085  # same listener; /metrics is a path
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: LOG_LEVEL
+              value: "info"
+            - name: PORT
+              value: "8085"
+            - name: DB_HOST
+              valueFrom: { secretKeyRef: { name: skillpulse-db, key: host } }
+            - name: DB_PORT
+              valueFrom: { secretKeyRef: { name: skillpulse-db, key: port } }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: skillpulse-db, key: user } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: skillpulse-db, key: password } }
+            - name: DB_NAME
+              valueFrom: { secretKeyRef: { name: skillpulse-db, key: name } }
+            - name: OTEL_SERVICE_NAME
+              value: "backend-skillpulse"
+            - name: OTEL_SERVICE_VERSION
+              value: "1.0.0"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "otel-collector.monitoring.svc.cluster.local:4317"
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_TRACES_SAMPLER_RATIO
+              value: "1.0"
+            - name: SHUTDOWN_TIMEOUT
+              value: "10s"
+            - name: TIME_ZONE
+              value: "Africa/Cairo"
+            - name: GIN_MODE
+              value: "release"
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 15
+            timeoutSeconds: 1
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+            timeoutSeconds: 2
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-skillpulse-svc
+  labels:
+    app: skillpulse-backend
+spec:
+  type: ClusterIp
+  selector:
+    app: skillpulse-backend
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
+

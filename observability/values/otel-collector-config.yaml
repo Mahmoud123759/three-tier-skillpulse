@@ -1,0 +1,114 @@
+
+mode: deployment
+
+fullnameOverride: otel-collector
+
+replicaCount: 1
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+  pullPolicy: IfNotPresent
+
+command:
+  name: otelcol-contrib
+
+service:
+  enabled: true
+  type: ClusterIP
+
+ports:
+  otlp:
+    enabled: false
+
+  otlp-http:
+    enabled: false
+
+  jaeger-compact:
+    enabled: false
+
+  jaeger-thrift:
+    enabled: false
+
+  jaeger-grpc:
+    enabled: false
+
+  zipkin:
+    enabled: false
+
+  metrics:
+    enabled: false
+
+  prom-exp:
+    enabled: true
+    containerPort: 8889
+    servicePort: 8889
+    protocol: TCP
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+config:
+  receivers:
+    otlp: null
+    jaeger: null
+    zipkin: null
+
+    prometheus:
+      config:
+        scrape_configs:
+          - job_name: skillpulse-backend
+            scrape_interval: 15s
+            metrics_path: /metrics
+
+            static_configs:
+              - targets:
+                  - backend-skillpulse-svc.skillpulse-dev.svc.cluster.local:8085
+                labels:
+                  environment: dev
+
+              - targets:
+                  - backend-skillpulse-svc.skillpulse-prod.svc.cluster.local:8085
+                labels:
+                  environment: production
+
+  processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_mib: 400
+      spike_limit_mib: 100
+
+    batch:
+      timeout: 5s
+      send_batch_size: 8192
+
+  exporters:
+    debug: null
+
+    prometheus:
+      endpoint: 0.0.0.0:8889
+
+  extensions:
+    health_check:
+      endpoint: 0.0.0.0:13133
+
+  service:
+    extensions:
+      - health_check
+
+    pipelines:
+      logs: null
+      traces: null
+
+      metrics:
+        receivers:
+          - prometheus
+        processors:
+          - memory_limiter
+          - batch
+        exporters:
+          - prometheus

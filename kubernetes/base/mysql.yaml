@@ -1,0 +1,134 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: skillpulse-db-secret
+type: Opaque
+stringData:
+  MYSQL_ROOT_PASSWORD: rootpassword123
+  MYSQL_DATABASE: skillpulse
+  MYSQL_USER: skillpulse
+  MYSQL_PASSWORD: skillpulse123
+  MYSQL_EXPORTER_PASSWORD: exporter123
+  GRAFANA_ADMIN_USER: admin
+  GRAFANA_ADMIN_PASSWORD: grafana123
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-init
+data:
+  init.sql: |
+    ## SkillPulse database schema
+
+    CREATE TABLE IF NOT EXISTS skills (
+        id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+        name         VARCHAR(100) NOT NULL,
+        category     VARCHAR(50) NOT NULL DEFAULT '',
+        target_hours INT NOT NULL DEFAULT 0,
+        created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_skills_created (created_at DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+    CREATE TABLE IF NOT EXISTS learning_logs (
+        id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+        skill_id   BIGINT NOT NULL,
+        hours      DECIMAL(5,2) NOT NULL,
+        notes      TEXT NOT NULL,
+        log_date   DATE NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+        CONSTRAINT fk_log_skill
+            FOREIGN KEY (skill_id) REFERENCES skills(id)
+            ON DELETE CASCADE,
+
+        INDEX idx_log_skill_date (skill_id, log_date DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+    ## Create MySQL Exporter user
+
+    CREATE USER 'exporter'@'%'
+    IDENTIFIED BY 'exporter123'
+    WITH MAX_USER_CONNECTIONS 3;
+
+    GRANT PROCESS, REPLICATION CLIENT, SELECT
+    ON *.* TO 'exporter'@'%';
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-svc
+  labels:
+    app: mysql
+spec:
+  clusterIP: None
+  selector:
+    app: mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  serviceName: mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:9.7
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: mysql
+              containerPort: 3306
+          envFrom:
+            - secretRef:
+                name: skillpulse-db
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            - name: init-db
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          livenessProbe:
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            exec:
+              command: [mysqladmin, ping, -h, 127.0.0.1]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: init-db
+          configMap:
+            name: mysql-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
