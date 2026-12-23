@@ -28,5 +28,9 @@ helm upgrade --install prometheus \
   -n monitoring \
   -f values/prometheus.yaml
 
-####
-argocd-gitops-readonly= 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
+
+###### argocd #####
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath="{.data.password}" | base64 -d; echo
+
+helm install argocd argo/argo-cd \\n  --namespace argocd \\n  --create-namespace
