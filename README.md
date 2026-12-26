@@ -1,5 +1,5 @@
 ### how to install kind tool ###
-1-curl -fL --retry 2 \
+1- curl -fL --retry 2 \
   --connect-timeout 15 \
   --max-time 180 \
   -o kind \
